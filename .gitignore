@@ -1,0 +1,13 @@
+﻿################################################################################
+# This .gitignore file was automatically created by Microsoft(R) Visual Studio.
+################################################################################
+
+/src/.vs/ChatExplorer
+**/bin/
+**/obj/
+/data/IncomingRaw/*
+/data/ProcessedRaw/*
+/data/SplitRaw/*
+/data/Manifest/*
+/data/logs/*
+debug-*.log
