@@ -8,6 +8,7 @@
 /data/IncomingRaw/*
 /data/ProcessedRaw/*
 /data/SplitRaw/*
+/data/DiscoveredFormats/*
 /data/Manifest/*
 /data/logs/*
 debug-*.log

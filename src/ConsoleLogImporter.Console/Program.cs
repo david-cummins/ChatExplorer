@@ -1,5 +1,6 @@
 using ChatLogImporter.Configuration;
 using ChatLogImporter.Services;
+using ChatLogImporter.Services.FormatDiscovery;
 using ChatLogImporter.Services.Splitter;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,7 @@ var configuration = new ConfigurationBuilder()
 configuration.GetSection("Importer").Bind(options);
 
 var force = false;
+var failFast = false;
 var createStructure = false;
 var selectors = new List<string>();
 for (var i = 0; i < verbArgs.Length; i++)
@@ -33,6 +35,9 @@ for (var i = 0; i < verbArgs.Length; i++)
     {
         case "--force":
             force = true;
+            break;
+        case "--fail-fast":
+            failFast = true;
             break;
         case "--file" when i + 1 < verbArgs.Length:
             selectors.Add(verbArgs[++i]);
@@ -59,13 +64,13 @@ var serilogConfiguration = new LoggerConfiguration()
 using var loggerFactory = new Serilog.Extensions.Logging.SerilogLoggerFactory(
     serilogConfiguration.CreateLogger(),
     dispose: true);
-var logger = loggerFactory.CreateLogger<ExportSplitter>();
 
 switch (verbNormalized)
 {
     case "split":
     {
-        if (!ValidateOrCreateDataRoot(options, createStructure, out var validationError))
+        var logger = loggerFactory.CreateLogger<ExportSplitter>();
+        if (!ValidateOrCreateDataRoot(options, options.ResolveRequiredDirectories(), createStructure, out var validationError))
         {
             Console.WriteLine($"ERROR: {validationError}");
             return 1;
@@ -80,17 +85,29 @@ switch (verbNormalized)
             },
             CancellationToken.None);
 
-        foreach (var m in result.Messages)
+        PrintRunResult(result);
+        return result.HadErrors ? 1 : 0;
+    }
+    case "discover-formats":
+    {
+        var logger = loggerFactory.CreateLogger<FormatDiscoveryRunner>();
+        if (!ValidateOrCreateDataRoot(options, options.ResolveFormatDiscoveryDirectories(), createStructure, out var validationError))
         {
-            var prefix = m.Level switch
-            {
-                RunMessageLevel.Warning => "WARN: ",
-                RunMessageLevel.Error => "ERROR: ",
-                _ => ""
-            };
-            Console.WriteLine(prefix + m.Text);
+            Console.WriteLine($"ERROR: {validationError}");
+            return 1;
         }
 
+        var discovery = new FormatDiscoveryRunner(options, logger);
+        var result = await discovery.RunAsync(
+            new FormatDiscoveryRunRequest
+            {
+                Force = force,
+                FailFast = failFast,
+                FileSelectors = selectors.Count == 0 ? null : selectors
+            },
+            CancellationToken.None);
+
+        PrintRunResult(result);
         return result.HadErrors ? 1 : 0;
     }
     case "normalize":
@@ -100,6 +117,20 @@ switch (verbNormalized)
         Console.WriteLine($"ERROR: Unknown verb '{verb}'.");
         PrintGeneralHelp();
         return 1;
+}
+
+static void PrintRunResult(RunResult result)
+{
+    foreach (var m in result.Messages)
+    {
+        var prefix = m.Level switch
+        {
+            RunMessageLevel.Warning => "WARN: ",
+            RunMessageLevel.Error => "ERROR: ",
+            _ => ""
+        };
+        Console.WriteLine(prefix + m.Text);
+    }
 }
 
 static void PrintGeneralHelp()
@@ -112,6 +143,7 @@ static void PrintGeneralHelp()
 
         Verbs:
           split                 Split raw ChatGPT export files from IncomingRaw to SplitRaw
+          discover-formats      Discover structural templates from SplitRaw records
           normalize             Reserved for future pipeline stage
 
         Run 'ChatLogImporter <verb> --help' for verb-specific options.
@@ -141,6 +173,29 @@ static void PrintVerbHelp(string verb)
         return;
     }
 
+    if (normalized == "discover-formats")
+    {
+        Console.WriteLine("""
+            ChatLogImporter discover-formats
+
+            Usage:
+              ChatLogImporter discover-formats [--data-root <path>] [--create-structure] [--force] [--fail-fast] [--file <name-or-glob> ...]
+
+            Shared options:
+              --data-root <path>   Root directory for pipeline folders
+              --create-structure   Create required data-root folders if missing
+
+            Format discovery options:
+              --force              Overwrite conflicting template files for selected inputs (requires --file)
+              --fail-fast          Stop on the first per-file error
+              --file <name-or-glob>  SplitRaw selector (literal or glob, repeatable)
+              --help, -h           Show this help
+
+            Configuration is merged from appsettings.json (section 'Importer') and environment variables (prefix CHATEXPLORER_).
+            """);
+        return;
+    }
+
     if (normalized != "split")
     {
         PrintGeneralHelp();
@@ -162,17 +217,20 @@ static void PrintVerbHelp(string verb)
           --file <name-or-glob>  IncomingRaw selector (literal or glob, repeatable)
           --help, -h           Show this help
 
-        Configuration is merged from appsettings.json (section 'Splitter') and environment variables (prefix CHATEXPLORER_).
+        Configuration is merged from appsettings.json (section 'Importer') and environment variables (prefix CHATEXPLORER_).
         """);
 }
 
 static bool IsHelpToken(string token) =>
     token is "--help" or "-h" or "help";
 
-static bool ValidateOrCreateDataRoot(ImporterOptions options, bool createStructure, out string error)
+static bool ValidateOrCreateDataRoot(
+    ImporterOptions options,
+    IReadOnlyList<string> requiredDirs,
+    bool createStructure,
+    out string error)
 {
     var dataRoot = options.ResolveDataRoot();
-    var requiredDirs = options.ResolveRequiredDirectories();
 
     if (!Directory.Exists(dataRoot))
     {

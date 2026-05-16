@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using ChatLogImporter.Configuration;
 using ChatLogImporter.Models.Splitter;
 using Microsoft.Extensions.Logging;
@@ -72,27 +71,15 @@ public sealed class ExportSplitter
         HashSet<string>? selectedFiles = null;
         if (hasSelectors)
         {
-            selectedFiles = new HashSet<string>(nameComparer);
-            foreach (var selector in request.FileSelectors!)
+            var selection = FileSelection.Resolve(incomingFiles, request.FileSelectors!, nameComparer);
+            foreach (var err in selection.Errors)
             {
-                if (IsGlobPattern(selector))
-                {
-                    var matcher = BuildGlobRegex(selector);
-                    foreach (var incoming in incomingFiles.Where(f => matcher.IsMatch(f)))
-                        selectedFiles.Add(incoming);
-                    continue;
-                }
-
-                if (!incomingFiles.Any(f => nameComparer.Equals(f, selector)))
-                {
-                    result.HadErrors = true;
-                    result.Messages.Add(new RunMessage(RunMessageLevel.Error,
-                        $"Selector '{selector}' did not match any file in IncomingRaw."));
-                    continue;
-                }
-
-                selectedFiles.Add(selector);
+                result.HadErrors = true;
+                result.Messages.Add(new RunMessage(RunMessageLevel.Error,
+                    err.Replace("did not match any file.", "did not match any file in IncomingRaw.")));
             }
+
+            selectedFiles = selection.SelectedFileNames;
 
             if (selectedFiles.Count == 0)
             {
@@ -484,17 +471,4 @@ public sealed class ExportSplitter
         _manifestStore.SaveAtomic(manifestPath, manifest);
     }
 
-    /// <summary>
-    /// Converts simple CLI glob selectors (<c>*</c>, <c>?</c>) to a regex for matching incoming file names.
-    /// </summary>
-    private static Regex BuildGlobRegex(string glob)
-    {
-        var escaped = Regex.Escape(glob)
-            .Replace("\\*", ".*")
-            .Replace("\\?", ".");
-        return new Regex($"^{escaped}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    }
-
-    private static bool IsGlobPattern(string selector) =>
-        selector.Contains('*') || selector.Contains('?');
 }

@@ -8,6 +8,7 @@ public enum PathKey
     IncomingRaw,
     ProcessedRaw,
     SplitRaw,
+    DiscoveredFormats,
     ManifestFile,
     ManifestDirectory
 }
@@ -25,6 +26,8 @@ public sealed class ImporterOptions
 
     public string SplitRawRelative { get; set; } = "SplitRaw";
 
+    public string DiscoveredFormatsRelative { get; set; } = "DiscoveredFormats";
+
     public string ManifestRelative { get; set; } = Path.Combine("Manifest", "splitter-manifest.json");
 
     public bool MoveExactDuplicateToProcessed { get; set; }
@@ -34,6 +37,8 @@ public sealed class ImporterOptions
     public string ResolveProcessedRaw() => ResolvePath(PathKey.ProcessedRaw);
 
     public string ResolveSplitRaw() => ResolvePath(PathKey.SplitRaw);
+
+    public string ResolveDiscoveredFormats() => ResolvePath(PathKey.DiscoveredFormats);
 
     public string ResolveManifestPath() => ResolvePath(PathKey.ManifestFile);
 
@@ -47,6 +52,7 @@ public sealed class ImporterOptions
             PathKey.IncomingRaw => ResolveFromDataRoot(IncomingRawRelative),
             PathKey.ProcessedRaw => ResolveFromDataRoot(ProcessedRawRelative),
             PathKey.SplitRaw => ResolveFromDataRoot(SplitRawRelative),
+            PathKey.DiscoveredFormats => ResolveFromDataRoot(DiscoveredFormatsRelative),
             PathKey.ManifestFile => ResolveFromDataRoot(ManifestRelative),
             PathKey.ManifestDirectory => Path.GetDirectoryName(ResolveFromDataRoot(ManifestRelative))
                                                  ?? ResolveDataRoot(),
@@ -59,6 +65,13 @@ public sealed class ImporterOptions
         ResolvePath(PathKey.IncomingRaw),
         ResolvePath(PathKey.ProcessedRaw),
         ResolvePath(PathKey.SplitRaw),
+        ResolvePath(PathKey.ManifestDirectory)
+    ];
+
+    public IReadOnlyList<string> ResolveFormatDiscoveryDirectories() =>
+    [
+        ResolvePath(PathKey.SplitRaw),
+        ResolvePath(PathKey.DiscoveredFormats),
         ResolvePath(PathKey.ManifestDirectory)
     ];
 
